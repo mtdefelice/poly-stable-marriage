@@ -1,69 +1,79 @@
+"""Command-line interface for the intern-proposing stable matcher."""
+
+import argparse
+import json
 import random
+import sys
 
-# Why not, right?
-_int_names = [
-    'John', 'Paul', 'George', 'Ringo', 'Lucy', 'Michelle', 'Rita', 'Pam'
-]
-_org_names = [
-    'Org_A',
-    'Org_B',
-    'Org_C',
-    'Org_D',
-    'Org_E',
-    'Org_F',
-    'Org_G',
-    'Org_H',
-]
-
-# Randomly generate a few random Orgs. and Interns. Note the 'max_interns' property of an Org.
-_orgs = [{
-    'name': _,
-    'max_interns': random.randint (1, 1),
-    'preferences': random.sample (_int_names, len (_int_names)),
-} for _ in _org_names]
-
-_total_internships = sum ([_['max_interns'] for _ in _orgs])
-_ints = [{
-    'name': _,
-    'preferences': random.sample (_org_names, len (_org_names)),
-} for _ in _int_names]
-
-# Lists to keep track of tentative matches as well as Interns pending a match to an Org.
-_matched = []
-_pending = _int_names.copy ()
-
-# Start
-while len (_pending) > 0 and len (_matched) < _total_internships:
-    for i_n in _pending:
-        print ('On {}'.format (i_n))
-        i = next ((_ for _ in _ints if _['name'] == i_n), None)
-        if i is not None:
-            for o_n in i['preferences']:
-                print ('Trying Org. {}'.format (o_n))
-                o = next ((_ for _ in _orgs if _['name'] == o_n), None)
-                if o is not None:
-                    x = o['max_interns']
-                    m = [_ for _ in _matched if o_n in _]
-                    if len (m) < x:
-                        _matched.append ((i_n, o_n))
-                        _pending.remove (i_n)
-                        print ('{} is now tentatively interning at {}.'.format (i_n, o_n))
-                        break
-                    else:
-                        print ('{} seems taken.'.format (o_n))
-                        c = o['preferences'].index (m[0][0])
-                        for n in m[1:]:
-                            c = max (c, o['preferences'].index (n[0]))
-
-                        d = o['preferences'].index (i_n)
-                        if c < d:
-                            print ('The Org. is happier with {} vs. {}.'.format (o['preferences'][c], i_n))
-                        else:
-                            print ('{} Appears to be a better match for Org. {} than {}.'.format (i_n, o_n, o['preferences'][c]))
-                            _pending.remove (i_n)
-                            _pending.append (o['preferences'][c])
-                            _matched.remove ((o['preferences'][c], o_n))
-                            _matched.append ((i_n, o_n))
-                            break
+from poly_stable_marriage import match
 
 
+def demo(seed):
+    rng = random.Random(seed)
+    interns = ["Ada", "Ben", "Cy", "Dee", "Eli"]
+    capacities = {"Atlas": 2, "Beacon": 1, "Cedar": 1}
+    orgs = list(capacities)
+    return {
+        "interns": {name: rng.sample(orgs, len(orgs)) for name in interns},
+        "organizations": {
+            org: {"capacity": capacity, "preferences": rng.sample(interns, len(interns))}
+            for org, capacity in capacities.items()
+        },
+    }
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def load_problem(stream):
+    text = stream.read().decode("utf-8")
+    try:
+        return json.loads(text, object_pairs_hook=unique_fields)
+    except RecursionError as error:
+        raise ValueError("JSON input is nested too deeply") from error
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Match interns to organizations with limited seats.")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("input", nargs="?", metavar="FILE", help="UTF-8 JSON input; use - for stdin")
+    source.add_argument("--demo", action="store_true", help="generate a random example instead")
+    parser.add_argument("--seed", type=int, help="integer random seed for --demo")
+    parser.add_argument("--format", choices=("text", "json"), default="text", help="result format (default: text)")
+    parser.add_argument("--verbose", action="store_true", help="write proposal decisions to stderr")
+    args = parser.parse_args()
+    if args.seed is not None and not args.demo:
+        parser.error("--seed requires --demo")
+
+    try:
+        if args.demo:
+            problem = demo(args.seed)
+        elif args.input == "-":
+            problem = load_problem(sys.stdin.buffer)
+        else:
+            with open(args.input, "rb") as stream:
+                problem = load_problem(stream)
+        trace = (lambda line: print(line, file=sys.stderr)) if args.verbose else None
+        assignments = match(problem, trace=trace)
+    except (OSError, ValueError) as error:
+        source_name = "stdin" if args.input == "-" else args.input
+        parser.exit(2, f"{parser.prog}: {source_name}: {error}\n")
+
+    if args.format == "json":
+        print(json.dumps(assignments, indent=2))
+    elif not assignments:
+        print("No interns to match.")
+    else:
+        for intern, org in assignments.items():
+            status = "unmatched" if org is None else f"assigned to {org}"
+            print(f"{intern}: {status}")
+
+
+if __name__ == "__main__":
+    main()

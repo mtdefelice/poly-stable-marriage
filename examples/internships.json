@@ -1,0 +1,12 @@
+{
+  "interns": {
+    "Ada": ["Atlas", "Beacon"],
+    "Ben": ["Atlas"],
+    "Cy": ["Atlas"],
+    "Dee": ["Beacon"]
+  },
+  "organizations": {
+    "Atlas": {"capacity": 2, "preferences": ["Cy", "Ben", "Ada"]},
+    "Beacon": {"capacity": 1, "preferences": ["Ada", "Dee"]}
+  }
+}
