@@ -6,6 +6,7 @@ import random
 import sys
 
 from poly_stable_marriage import match
+from preference_csv import load_csv_problem
 
 
 def demo(seed):
@@ -44,6 +45,8 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("input", nargs="?", metavar="FILE", help="UTF-8 JSON input; use - for stdin")
     source.add_argument("--demo", action="store_true", help="generate a random example instead")
+    source.add_argument("--csv", nargs=2, metavar=("INTERNS_CSV", "ORGANIZATIONS_CSV"),
+                        help="read intern rankings and organization capacities/rankings from two CSV files")
     parser.add_argument("--seed", type=int, help="integer random seed for --demo")
     parser.add_argument("--format", choices=("text", "json"), default="text", help="result format (default: text)")
     parser.add_argument("--verbose", action="store_true", help="write proposal decisions to stderr")
@@ -54,6 +57,8 @@ def main():
     try:
         if args.demo:
             problem = demo(args.seed)
+        elif args.csv:
+            problem = load_csv_problem(*args.csv)
         elif args.input == "-":
             problem = load_problem(sys.stdin.buffer)
         else:
@@ -62,7 +67,7 @@ def main():
         trace = (lambda line: print(line, file=sys.stderr)) if args.verbose else None
         assignments = match(problem, trace=trace)
     except (OSError, ValueError) as error:
-        source_name = "stdin" if args.input == "-" else args.input
+        source_name = "CSV input" if args.csv else ("stdin" if args.input == "-" else args.input)
         parser.exit(2, f"{parser.prog}: {source_name}: {error}\n")
 
     if args.format == "json":

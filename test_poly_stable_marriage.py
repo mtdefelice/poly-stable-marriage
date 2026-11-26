@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 from poly_stable_marriage import match
@@ -94,6 +95,63 @@ class CliTests(unittest.TestCase):
     def cli(self, *args, stdin=None, env=None):
         return subprocess.run([sys.executable, str(ROOT / "poly-stable-marriage.py"), *args],
                               input=stdin, capture_output=True, encoding="utf-8", env=env, timeout=5)
+
+    def csv_cli(self, interns, organizations):
+        with TemporaryDirectory() as directory:
+            paths = [Path(directory) / name for name in ("interns.csv", "organizations.csv")]
+            for path, sheet in zip(paths, (interns, organizations)):
+                path.write_bytes(sheet.encode("utf-8"))
+            return self.cli("--csv", *paths, "--format", "json")
+
+    def test_csv_and_json_examples_have_identical_results_and_proposals(self):
+        options = ["--format", "json", "--verbose"]
+        csv_run = self.cli("--csv", EXAMPLE.with_name("interns.csv"),
+                           EXAMPLE.with_name("organizations.csv"), *options)
+        json_run = self.cli(EXAMPLE, *options)
+        self.assertEqual(csv_run.returncode, 0, csv_run.stderr)
+        self.assertEqual(json_run.returncode, 0, json_run.stderr)
+        self.assertEqual((csv_run.stdout, csv_run.stderr), (json_run.stdout, json_run.stderr))
+
+    def test_csv_vacancy_does_not_override_unacceptability(self):
+        folder = EXAMPLE.parent / "vacancy"
+        run = self.cli("--csv", folder / "interns.csv", folder / "organizations.csv", "--format", "json")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), {"Ada": "Beacon", "Ben": "Atlas", "Cy": "Atlas",
+                                                 "Dee": "Cedar", "Eli": "Cedar", "Fay": None})
+
+    def test_csv_uses_named_columns_and_numeric_ranks(self):
+        run = self.csv_cli('\ufeffintern,X,Y\r\n"Zoë, A", 10 ,2\r\nB,3,1\r\nC, NuLl ,  \r\n',
+                           'organization,capacity,C,B,"Zoë, A"\r\nY,1,,10,2\r\nX,1,,4,1\r\n')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(list(json.loads(run.stdout).items()), [("Zoë, A", "Y"), ("B", "X"), ("C", None)])
+
+    def test_csv_empty_market(self):
+        run = self.csv_cli("intern\n", "organization,capacity\n")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), {})
+
+    def test_invalid_csv_reports_sheet_and_problem_without_partial_results(self):
+        interns = "intern,X\nA,1\n"
+        orgs = "organization,capacity,A\nX,1,1\n"
+        for bad_interns, bad_orgs, sheet, fragments in [
+            ("intern,X,Y\nA,01,1\n", orgs + "Y,1,1\n", "interns", ["'A'", "'X'", "'Y'", "ties"]),
+            (interns + "B,1\n", "organization,capacity,A,B\nX,1,5,5\n", "organizations", ["'X'", "'A'", "'B'", "ties"]),
+            *((f"intern,X\nA,{rank}\n", orgs, "interns", ["'A'", "'X'", "positive integer"])
+              for rank in ("0", "-1", "1.5", "first")),
+            (interns, "organization,capacity,A\nX,-1,1\n", "organizations", ["'X'", "capacity"]),
+            ("intern,X,X\nA,1,\n", orgs, "interns", ["duplicate", "'X'"]),
+            (interns + "A,\n", orgs, "interns", ["duplicate", "'A'"]),
+            ("intern,X,Y\nA,1,\n", orgs, "interns", ["'Y'", "row"]),
+            (interns, "organization,capacity\nX,1\n", "organizations", ["missing column", "'A'"]),
+            ("intern,X\nA\n", orgs, "interns", ["fields"]),
+            (interns, "organization,A\nX,1\n", "organizations", ["capacity"]),
+        ]:
+            with self.subTest(interns=bad_interns, organizations=bad_orgs):
+                run = self.csv_cli(bad_interns, bad_orgs)
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertEqual(run.stdout, "")
+                for text in [sheet + ".csv", *fragments]:
+                    self.assertIn(text, run.stderr)
 
     def test_file_and_stdin_with_trace_produce_same_json(self):
         file = self.cli(str(EXAMPLE), "--format", "json")

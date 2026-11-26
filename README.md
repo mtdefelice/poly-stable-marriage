@@ -12,6 +12,8 @@ From the repository root, with **Python 3.10 or later**:
 
 ```sh
 python3 poly-stable-marriage.py examples/internships.json
+# Same market, read from two spreadsheets exported as CSV:
+python3 poly-stable-marriage.py --csv examples/interns.csv examples/organizations.csv
 ```
 
 ```text
@@ -29,6 +31,8 @@ proposal without changing the final report.
 
 ## Input contract
 
+### JSON
+
 Provide a UTF-8 JSON object with exactly two fields:
 
 - `interns`: an object mapping each intern's name to an array of organization
@@ -43,6 +47,36 @@ list may be empty or incomplete, but cannot contain ties, duplicates, or
 unknown names. **Unlisted means unacceptable**, even if a seat is vacant.
 Empty markets are valid. The CLI rejects duplicate JSON keys when decoding input.
 
+### Paired CSV matrices
+
+Use `--csv INTERNS_CSV ORGANIZATIONS_CSV`. Each **row belongs to the party doing
+the ranking**. The [intern sheet](examples/interns.csv) starts with `intern`,
+followed by one column per organization. The
+[organization sheet](examples/organizations.csv) starts with `organization,capacity`,
+followed by one column per intern. Capacity is a nonnegative whole number of seats.
+
+- A rank is a positive integer; smaller is better. Rank **within a row**: `2,8`
+  expresses the same order as `1,2`. Ties (including `1` and `01` in one row),
+  zero, negatives, and fractional ranks are errors.
+- A blank cell or `null` means **unacceptable**, not last choice. Whitespace
+  around ranks and the case of `null` are ignored. A row with no ranks is valid.
+  Only pairs ranked by **both** sides can match.
+- Include every participant exactly once as a row and once as a preference
+  column on the opposite sheet, even if unranked. Names match exactly; column
+  order does not matter. Results follow intern row order.
+- Export comma-delimited UTF-8 CSV (a leading BOM is accepted). Quote names
+  containing commas. Keep empty trailing cells so every row has the header's width.
+
+**A vacancy with an unmatched intern.** Try the larger six-intern market:
+
+```sh
+python3 poly-stable-marriage.py --csv examples/vacancy/interns.csv examples/vacancy/organizations.csv --verbose
+```
+
+Atlas keeps Ben and Cy. Ada moves to Beacon, displacing Dee, who joins Eli at
+Cedar. Fay ranks only Delta, but Delta leaves Fay unranked. Even with six seats
+for six interns, Fay stays unmatched and Delta's seat stays open.
+
 ## CLI and output
 
 ```sh
@@ -51,7 +85,8 @@ python3 poly-stable-marriage.py - --format json < examples/internships.json
 python3 poly-stable-marriage.py --demo --seed 7 --verbose
 ```
 
-Pass a filename, `-` for standard input, or `--demo` for generated rankings.
+Choose one input: a JSON filename, `-` for JSON on stdin, `--csv` with the two
+filenames, or `--demo` for generated rankings.
 `--seed` applies only to the demo; reuse the seed and Python version to replay
 it. File and stdin inputs need no seed.
 
